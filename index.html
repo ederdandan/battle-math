@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="pergaminho">
+<head>
+<!-- gc-bridge:start -->
+<script>
+/* Game Center SSO bridge v1 — fonte: game-center/bridge/ (não editar no jogo; rode bridge/inject.mjs) */
+(function (adapt) {
+  try {
+    var HUB_KEY = 'gc_player_profile';
+    var MARK = 'gc_profile=';
+    var ls = window.localStorage;
+
+    // Valida e normaliza o perfil do hub. Qualquer campo inválido é descartado.
+    function valid(p) {
+      if (!p || typeof p !== 'object' || p.v !== 1) return null;
+      var n = String(p.n == null ? '' : p.n).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
+      if (n.length < 2) return null;
+      var out = { v: 1, id: String(p.id || '').slice(0, 64), n: n, ts: Number(p.ts) || 0 };
+      if (typeof p.e === 'string' && p.e.length > 0 && p.e.length <= 16 && !/[<>"'&]/.test(p.e)) out.e = p.e;
+      if (typeof p.c === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.c)) out.c = p.c;
+      if (typeof p.p === 'string' && p.p.length <= 12000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.p)) out.p = p.p;
+      return out;
+    }
+
+    function decode(s) {
+      s = s.replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      var bin = atob(s);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return JSON.parse(new TextDecoder().decode(bytes));
+    }
+
+    function read(k) {
+      try { return JSON.parse(ls.getItem(k)); } catch (e) { return null; }
+    }
+
+    function write(k, v) {
+      try { ls.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; }
+    }
+
+    // 1. Hash vindo do hub: lê, valida e remove SÓ o trecho gc_profile=
+    //    (preserva ?room=, #sala= e qualquer outro fragmento; replaceState não dispara hashchange).
+    var fromHub = null;
+    var hash = location.hash;
+    if (hash.indexOf(MARK) >= 0) {
+      var keep = [];
+      hash.slice(1).split('&').forEach(function (part) {
+        if (part.indexOf(MARK) === 0) {
+          try { fromHub = valid(decode(part.slice(MARK.length))); } catch (e) { fromHub = null; }
+        } else if (part) {
+          keep.push(part);
+        }
+      });
+      try {
+        history.replaceState(history.state, '', location.pathname + location.search + (keep.length ? '#' + keep.join('&') : ''));
+      } catch (e) {}
+      if (fromHub) write(HUB_KEY, fromHub);
+    }
+
+    // 2. Perfil do hub: o recém-chegado ou o salvo (mesma origem ederdandan.github.io).
+    var gc = fromHub || valid(read(HUB_KEY));
+    if (!gc) return; // nunca usou o hub: jogo segue 100% como antes
+    window.GC_PLAYER = gc;
+
+    // 3. Adaptador do jogo. Regra: veio do hub → atualiza nome/avatar (merge);
+    //    acesso direto → só semeia se o jogo ainda não tem perfil. Nunca apaga stats/ids.
+    if (adapt) adapt(gc, !!fromHub, read, write);
+  } catch (e) { /* falha silenciosa: o jogo segue normal */ }
+})(function (gc, fromHub, read, write) {
+  // Perfil do Battle Matemática: localStorage 'bm_profile' = { name, icon, photo }.
+  // icon é qualquer emoji (o jogo renderiza profile.icon direto); photo é
+  // data URL de foto da galeria/câmera (renderizada com prioridade sobre o ícone).
+  // Sem flag de perfil criado: o onboarding aparece só quando não há perfil,
+  // então semear o perfil já pula o onboarding. Stats ('bm_stats') e tema
+  // ('bm_theme') ficam em chaves separadas e nunca são tocados aqui.
+  var K = 'bm_profile';
+  var cur = read(K);
+  if (!cur || typeof cur !== 'object') cur = null;
+  if (cur && cur.name && !fromHub) return;
+  var next = Object.assign({}, cur || {});
+  next.name = gc.n;
+  if (gc.p) {
+    next.photo = gc.p;
+    if (gc.e) next.icon = gc.e;
+  } else if (gc.e) {
+    next.icon = gc.e;
+    next.photo = null;
+  }
+  if (!next.icon) next.icon = '🎮';
+  if (!('photo' in next)) next.photo = null;
+  write(K, next);
+});
+</script>
+<!-- gc-bridge:end -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5ede0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Battle Matemática</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{--bg:#f5ede0;--card:#fffaf0;--text:#2b1d12;--muted:#8a7a63;--gold:#b4820a;--gold2:#e5c158;--line:#d9c39a;--ok:#1e6b52;--mid:#c7910d;--no:#8a7a63}
+html[data-theme="vitral"]{--bg:#e8ecf7;--card:#ffffff;--text:#1d2440;--muted:#6b7194;--gold:#3b4a8c;--gold2:#7d8fd0;--line:#c3cbe8;--ok:#1e6b52;--mid:#c7910d;--no:#8a7a63}
+html[data-theme="manha"]{--bg:#eef7ee;--card:#ffffff;--text:#1e2b1e;--muted:#6d7a6d;--gold:#3d7a3d;--gold2:#8fc48f;--line:#c4dcc4;--ok:#1e6b52;--mid:#c7910d;--no:#8a7a63}
+html[data-theme="noite"]{--bg:#171310;--card:#241e19;--text:#f2e8d5;--muted:#a89a80;--gold:#e5c158;--gold2:#b4820a;--line:#4a3f31;--ok:#2fae7d;--mid:#e5b83b;--no:#6e6355}
+body{font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100dvh}
+.screen{display:none;max-width:520px;margin:0 auto;padding:16px 16px 40px}
+.screen.active{display:block}
+h1{font-family:Cinzel,serif;font-size:30px;text-align:center;color:var(--gold);letter-spacing:.5px}
+h2{font-family:Cinzel,serif;font-size:20px;margin:18px 0 8px}
+.eyebrow{text-align:center;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:18px;margin-top:14px;box-shadow:0 4px 18px rgba(0,0,0,.06)}
+.btn{display:block;width:100%;padding:14px;border:none;border-radius:16px;background:var(--gold);color:#fff;font-weight:800;font-size:16px;margin-top:12px;cursor:pointer}
+.btn.secondary{background:transparent;color:var(--gold);border:2px solid var(--gold)}
+.btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.btn:disabled{opacity:.5}
+input[type=text]{width:100%;padding:13px;border:2px solid var(--line);border-radius:14px;background:var(--bg);color:var(--text);font-size:16px;text-align:center}
+.hint{font-size:12px;color:var(--muted);text-align:center;margin-top:10px;line-height:1.5}
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.topbar button{background:none;border:none;color:var(--gold);font-weight:700;font-size:14px;cursor:pointer}
+.badge{font-size:12px;font-weight:800;color:var(--gold);border:1px solid var(--line);border-radius:99px;padding:5px 10px}
+.levels{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.level{border:2px solid var(--line);border-radius:18px;padding:14px;cursor:pointer;background:var(--card)}
+.level.sel{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold2)}
+.level b{display:block;font-family:Cinzel,serif;font-size:16px}
+.level span{font-size:12px;color:var(--muted);line-height:1.4;display:block;margin-top:4px}
+.level .tag{display:inline-block;margin-top:8px;font-size:11px;font-weight:800;color:var(--gold);background:var(--bg);border-radius:99px;padding:3px 8px}
+.themes{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.theme-chip{border:2px solid var(--line);border-radius:99px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;background:var(--card);color:var(--text)}
+.theme-chip.sel{border-color:var(--gold)}
+/* ===== Visor de calculadora ===== */
+.display{background:var(--bg);border:2px solid var(--line);border-radius:18px;padding:16px 14px;min-height:76px;display:flex;flex-direction:column;justify-content:center;margin-top:12px}
+.display .eq{font-size:30px;font-weight:800;letter-spacing:1px;word-break:break-all;line-height:1.2}
+.display .eq .ph{color:var(--muted);font-size:18px;font-weight:500}
+.display .sub{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px}
+.display.shake{animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+.calc{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.calc .key{padding:16px 0;border:1px solid var(--line);border-radius:14px;background:var(--card);font-size:22px;font-weight:800;color:var(--text);cursor:pointer}
+.calc .key.op{background:var(--bg);color:var(--gold)}
+.calc .key.wide{grid-column:span 2}
+.calc .key.test{background:var(--gold);color:#fff;border-color:var(--gold)}
+.calc .key.correct{background:var(--ok);color:#fff;border-color:var(--ok)}
+.calc .key.present{background:var(--mid);color:#fff;border-color:var(--mid)}
+.calc .key.absent{background:var(--no);color:#fff;opacity:.6;border-color:var(--no)}
+/* ===== Histórico de palpites (tiras coloridas) ===== */
+.history{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.strip{display:flex;flex-wrap:wrap;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;align-items:center}
+.strip .ch{font-size:20px;font-weight:800;padding:2px 3px;border-radius:6px}
+.strip .ch.correct{background:var(--ok);color:#fff}
+.strip .ch.present{background:var(--mid);color:#fff}
+.strip .ch.absent{background:var(--no);color:#fff;opacity:.7}
+.strip .n{margin-left:auto;font-size:11px;color:var(--muted);font-weight:700}
+.strip.empty{justify-content:center;color:var(--muted);font-size:13px}
+.players{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.player{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px}
+.player .av{font-size:26px;width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:var(--bg);border-radius:12px;overflow:hidden}
+.player .av img{width:100%;height:100%;object-fit:cover}
+.player .info{flex:1;min-width:0}
+.player .info b{font-size:14px}
+.bar{height:7px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--gold2);border-radius:99px}
+.pts{font-size:12px;font-weight:800;color:var(--gold)}
+.st{font-size:11px;color:var(--muted)}
+.room-code{font-family:Cinzel,serif;font-size:32px;font-weight:800;letter-spacing:3px;color:var(--gold)}
+.progress-line{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:12px}
+.progress-line i{display:block;height:100%;background:var(--gold2)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:flex-end;justify-content:center;z-index:50}
+.modal.show{display:flex}
+.sheet{background:var(--card);border-radius:24px 24px 0 0;width:100%;max-width:520px;padding:22px;max-height:85dvh;overflow:auto}
+.sheet h3{font-family:Cinzel,serif;font-size:22px;text-align:center}
+.sheet p{text-align:center;color:var(--muted);font-size:14px;line-height:1.5;margin-top:8px}
+.big{font-size:44px;text-align:center}
+.stickers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.sticker-item{border:1px solid var(--line);border-radius:14px;padding:10px 4px;text-align:center;cursor:pointer;font-size:12px;font-weight:700}
+.sticker-item .em{font-size:26px;display:block}
+.feed{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.feed-item{display:flex;gap:8px;align-items:center;font-size:13px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.feed-item .em{font-size:20px}
+.float-sticker{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%) scale(.6);background:var(--card);border:2px solid var(--gold);border-radius:20px;padding:16px 22px;text-align:center;z-index:60;opacity:0;pointer-events:none;transition:.25s;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.float-sticker.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.float-sticker .em{font-size:40px;display:block}
+.float-sticker b{font-size:15px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:99px;font-size:14px;font-weight:600;z-index:70;opacity:0;transition:.3s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 4px;text-align:center}
+.stat b{display:block;font-size:20px;color:var(--gold)}
+.stat span{font-size:11px;color:var(--muted)}
+.icons{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.icon-btn{font-size:26px;width:48px;height:48px;border-radius:14px;border:2px solid var(--line);background:var(--card);cursor:pointer}
+.icon-btn.sel{border-color:var(--gold)}
+.avatar-preview{width:72px;height:72px;border-radius:50%;background:var(--bg);border:2px solid var(--gold);display:flex;align-items:center;justify-content:center;font-size:36px;margin:0 auto;overflow:hidden}
+.avatar-preview img{width:100%;height:100%;object-fit:cover}
+.howto{font-size:13px;line-height:1.7;color:var(--muted)}
+.howto b{color:var(--text)}
+.dot{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px}
+.shape-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+.shape-btn{border:2px solid var(--line);border-radius:99px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;background:var(--card);color:var(--text)}
+.shape-btn.sel{border-color:var(--gold)}
+.eq-preview{text-align:center;font-family:Cinzel,serif;font-size:24px;font-weight:800;margin-top:12px}
+.eq-warn{text-align:center;font-size:13px;color:#b3261e;margin-top:6px;min-height:18px}
+.tabs{display:flex;gap:8px;margin-top:12px}
+.tab{flex:1;border:2px solid var(--line);border-radius:14px;padding:10px 4px;text-align:center;cursor:pointer;background:var(--card);font-size:13px;font-weight:700}
+.tab.sel{border-color:var(--gold)}
+.tab.done{opacity:.55}
+.tab small{display:block;font-weight:500;color:var(--muted);font-size:11px}
+.shield-row{text-align:center;font-size:20px;letter-spacing:4px;margin-top:6px}
+.expr{text-align:center;font-family:Cinzel,serif;font-size:28px;font-weight:800;margin:6px 0 2px;letter-spacing:1px}
+</style>
+</head>
+<body>
+
+<!-- ONBOARDING -->
+<section class="screen" id="screen-onboarding">
+  <p class="eyebrow">Battle Matemática</p>
+  <h1>⚔️ Battle Matemática</h1>
+  <p class="hint">Monte sua equação e descubra a do rival.<br>Quem descobrir primeiro, ganha. Para crianças a partir de 10 anos.</p>
+  <div class="card">
+    <div class="avatar-preview" id="avatarPreview">⚡</div>
+    <p style="text-align:center;margin-top:10px"><b>Quem vai jogar?</b></p>
+    <input type="text" id="nameInput" placeholder="Ex: Luna" maxlength="14" style="margin-top:10px">
+    <div class="icons" id="iconPicker"></div>
+    <label class="btn ghost" style="text-align:center">📷 Foto da galeria / câmera<input type="file" id="photoInput" accept="image/*" hidden></label>
+    <button class="btn" onclick="saveProfile()">Começar a jogar</button>
+    <button class="btn ghost" onclick="skipProfile()">Entrar sem nome (sorteia um personagem)</button>
+  </div>
+  <div class="card howto">
+    <b>Como joga?</b><br>
+    1️⃣ <b>Você monta sua equação</b> no visor, como na calculadora — tipo <b>12×10+990 = 1110</b>. O rival faz a mesma coisa no celular dele.<br>
+    2️⃣ Vocês se revezam tentando <b>descobrir a equação do outro</b>: digita a equação inteira no visor e toca em <b>TESTAR</b>.<br>
+    3️⃣ Cada símbolo ganha uma cor: <span class="dot" style="background:var(--ok)"></span> símbolo certo no lugar certo · <span class="dot" style="background:var(--mid)"></span> símbolo certo no lugar errado · <span class="dot" style="background:var(--no)"></span> esse símbolo não tem na equação.<br>
+    4️⃣ O palpite precisa ser uma conta verdadeira (o resultado tem que fechar!) e ter o mesmo tamanho da equação do rival — no máximo 14 símbolos.<br>
+    5️⃣ <b>Quem descobrir a equação do outro primeiro, ganha!</b>
+  </div>
+</section>
+
+<!-- HOME -->
+<section class="screen" id="screen-home">
+  <div class="topbar"><button onclick="showScreen('onboarding');loadProfileIntoForm()">👤 <span id="homeName">Você</span></button><span class="badge">⚔️ BATTLE MATEMÁTICA</span><button onclick="cycleTheme()">🎨 Tema</button></div>
+  <h1>Battle Matemática</h1>
+  <p class="hint">Sua equação contra a dele — quem descobre primeiro?</p>
+  <div class="card">
+    <b>Escolha o nível</b>
+    <div class="levels" id="levelPicker"></div>
+    <p class="hint" id="levelDesc"></p>
+  </div>
+  <button class="btn" onclick="startSolo()">▶ Treino solo — descubra a equação do bot</button>
+  <button class="btn secondary" onclick="startDuel()">⚔️ Duelo 1×1 contra o bot</button>
+  <button class="btn secondary" onclick="startBattle()">🔥 Batalha 1×3 contra bots</button>
+  <button class="btn ghost" onclick="createRoom()">👥 Criar sala (simulada)</button>
+  <button class="btn ghost" onclick="joinRoomPrompt()">🔑 Entrar numa sala</button>
+  <div class="card"><b>Temas</b><div class="themes" id="themePicker"></div></div>
+  <div class="card" style="text-align:center">📱 Instale como app <span style="font-weight:600">— funciona offline</span> <button class="btn secondary" style="margin-top:10px" onclick="installPWA()">Instalar</button></div>
+  <div class="stats" id="homeStats"></div>
+  <p class="hint" id="discoveries"></p>
+</section>
+
+<!-- LOBBY -->
+<section class="screen" id="screen-lobby">
+  <div class="topbar"><button onclick="showScreen('home')">← Voltar</button><span class="badge">SALA • <b id="lobbyMode">BATALHA</b></span><button onclick="copyCode()">Copiar código</button></div>
+  <div class="card" style="text-align:center"><p class="eyebrow">Código da sala</p><div class="room-code" id="roomCode">BTL-0000</div><p style="font-size:13px;color:var(--muted)" id="lobbyInfo">Compartilhe o código. Os oponentes entram e a batalha começa.</p><div class="progress-line"><i id="lobbyBar" style="width:25%"></i></div></div>
+  <div class="players" id="lobbyPlayers"></div>
+  <button class="btn" id="btnStartBattle" onclick="beginBattleFromLobby()" disabled>Aguardando jogadores…</button>
+  <button class="btn secondary" onclick="startBattle()">⚡ Começar agora contra bots</button>
+  <p class="hint">Por enquanto, os rivais são bots. Na versão com salas reais, cada jogador monta sua equação no próprio celular e os palpites viajam por P2P — a equação só é revelada quando alguém descobre.</p>
+</section>
+
+<!-- BUILDER -->
+<section class="screen" id="screen-builder">
+  <div class="topbar"><button onclick="quitGame()">← Sair</button><span class="badge" id="builderBadge">MONTE SUA EQUAÇÃO</span><span></span></div>
+  <h2 style="text-align:center" id="builderTitle">Monte sua equação secreta</h2>
+  <p class="hint" id="builderSub">Digite a conta no visor — o resultado aparece sozinho. No máximo 14 símbolos.</p>
+  <div class="card">
+    <div class="shape-btns" id="shapeBtns"></div>
+    <div class="display" id="builderDisplay"><div class="eq" id="builderEq"><span class="ph">Digite sua conta…</span></div><div class="sub"><span id="builderCount">0/14 símbolos</span><span id="builderResult"></span></div></div>
+    <div class="eq-warn" id="eqWarn"></div>
+    <div class="calc" id="builderKb"></div>
+  </div>
+  <button class="btn ghost" onclick="randomizeBuilder()">🔀 Sortear outra equação</button>
+  <button class="btn" id="btnHideEq" onclick="confirmEquation()">🙈 Esconder minha equação</button>
+  <p class="hint">Ninguém vê sua equação até alguém descobrir. Escolha uma que não seja fácil demais!</p>
+</section>
+
+<!-- GAME -->
+<section class="screen" id="screen-game">
+  <div class="topbar"><button onclick="quitGame()">← Sair</button><span class="badge" id="gameModeBadge">DUELO</span><span id="gameTimer">00:00</span></div>
+  <p style="text-align:center;font-size:13px;color:var(--muted)" id="gameMeta"></p>
+  <div class="card" id="myEqCard" style="display:none">
+    <p class="eyebrow">Sua equação secreta</p>
+    <div class="expr" id="myEqText" style="font-size:28px">12×10+990 = 1110</div>
+    <div class="shield-row" id="shieldRow"></div>
+    <p class="hint" id="myEqHint"></p>
+  </div>
+  <div class="tabs" id="targetTabs" style="display:none"></div>
+  <div class="card">
+    <p class="eyebrow" id="targetLabel">Descubra a equação de Beto</p>
+    <p style="text-align:center;font-size:13px;color:var(--muted)" id="targetHint">13 símbolos · 6 tentativas</p>
+    <div class="display" id="guessDisplay"><div class="eq" id="guessEq"><span class="ph">Digite seu palpite…</span></div><div class="sub"><span id="guessCount">0/13 símbolos</span><span>Toque em TESTAR para conferir</span></div></div>
+    <div class="calc" id="keyboard"></div>
+    <div class="history" id="history"></div>
+  </div>
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <button class="btn secondary" style="flex:1" id="hintBtn" onclick="useHint()">💡 Dica (1)</button>
+    <button class="btn ghost" style="flex:1" onclick="openStickerTray()">😀 Mandar sticker</button>
+  </div>
+  <div class="players" id="battlePanel" style="display:none"><p style="font-size:13px;font-weight:800">🕵️ O quanto já descobriram da SUA equação</p><div id="battlePlayers"></div></div>
+  <div class="feed" id="stickerFeed"></div>
+</section>
+
+<!-- RESULTADO -->
+<div class="modal" id="resultModal"><div class="sheet">
+  <div class="big" id="resultEmoji">🏆</div>
+  <h3 id="resultTitle">Você venceu!</h3>
+  <p id="resultText"></p>
+  <p style="font-family:Cinzel,serif;font-size:22px;color:var(--gold)" id="resultWord"></p>
+  <p id="resultPoints" style="font-weight:800;color:var(--gold)"></p>
+  <button class="btn" onclick="newGameSameMode()">🔄 Jogar de novo</button>
+  <button class="btn ghost" onclick="quitGame()">🏠 Voltar ao início</button>
+</div></div>
+
+<!-- STICKERS -->
+<div class="modal" id="stickerModal"><div class="sheet">
+  <h3>😀 Mandar sticker</h3>
+  <div class="stickers" id="stickerGrid"></div>
+  <button class="btn secondary" onclick="sendRandomSticker()">🎲 Sticker surpresa</button>
+  <button class="btn ghost" onclick="closeStickerTray()">Fechar</button>
+</div></div>
+
+<div class="float-sticker" id="floatSticker"><span class="em" id="floatEmoji">🏆</span><b id="floatText">Vitória!</b></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===== Dados ===== */
+const MAX_LEN=14;
+const THEMES=[{id:'pergaminho',name:'Pergaminho'},{id:'vitral',name:'Vitral'},{id:'manha',name:'Manhã Clara'},{id:'noite',name:'Noite em Vigília'}];
+const LEVELS={
+ facil:{label:'Fácil',ops:'➕ ➖ Somar e diminuir',desc:'Contas de 2 dígitos, tipo 47 + 28 = 75.'},
+ medio:{label:'Intermediário',ops:'✖️ ➗ Vezes e dividir',desc:'Tabuada com números maiores e divisões exatas.'},
+ dificil:{label:'Difícil',ops:'🧮 Duas operações juntas',desc:'Equações grandes, tipo 12×10+990 = 1110. No máximo 14 símbolos.'},
+ mago:{label:'Mago 🧙',ops:'✨ Quadrados e raízes',desc:'Potências (²) e raiz quadrada (√) com números grandes.'}
+};
+/* Formatos de equação por nível (sorteio + faixa de resultado do montador). */
+const SHAPES={
+ facil:[
+  {id:'soma',label:'➕ Somar',slots:[{k:'n',dig:2,min:12,max:98},{k:'o',ops:['+']},{k:'n',dig:2,min:11,max:87}],rmin:10,rmax:99},
+  {id:'sub',label:'➖ Diminuir',slots:[{k:'n',dig:2,min:21,max:98},{k:'o',ops:['−']},{k:'n',dig:2,min:11,max:87}],rmin:10,rmax:87}
+ ],
+ medio:[
+  {id:'mult',label:'✖️ Vezes',slots:[{k:'n',dig:2,min:11,max:19},{k:'o',ops:['×']},{k:'n',dig:1,min:2,max:9}],rmin:20,rmax:171},
+  {id:'div',label:'➗ Dividir',slots:[{k:'n',dig:2,min:12,max:99},{k:'o',ops:['÷']},{k:'n',dig:1,min:2,max:9}],rmin:2,rmax:49}
+ ],
+ dificil:[
+  {id:'duas',label:'🧮 Vezes e mais',slots:[{k:'n',dig:2,min:11,max:19},{k:'o',ops:['×']},{k:'n',dig:2,min:11,max:19},{k:'o',ops:['+']},{k:'n',dig:3,min:100,max:990}],rmin:100,rmax:9999},
+  {id:'duas2',label:'🧮 Misturada',slots:[{k:'n',dig:2,min:12,max:98},{k:'o',ops:['+']},{k:'n',dig:1,min:2,max:9},{k:'o',ops:['×']},{k:'n',dig:2,min:11,max:19}],rmin:30,rmax:999}
+ ],
+ mago:[
+  {id:'quad',label:'✨ Quadrado',slots:[{k:'n',dig:2,min:11,max:20},{k:'sq'},{k:'o',ops:['+','−']},{k:'n',dig:2,min:11,max:99}],rmin:100,rmax:499},
+  {id:'raiz',label:'🌱 Raiz quadrada',slots:[{k:'rt'},{k:'n',dig:4,min:1024,max:9801,squares:true}],rmin:32,rmax:99}
+ ]
+};
+const ICONS=['⚡','🦊','🐼','🦁','🐸','🦄','🐯','🦉','🐢','🦋','🐳','🦖'];
+const CHARS=[{n:'Luna',i:'🌙'},{n:'Rafa',i:'🦊'},{n:'Bia',i:'🦋'},{n:'Theo',i:'🦁'},{n:'Mia',i:'🐱'},{n:'Caio',i:'🦖'},{n:'Nina',i:'🐼'},{n:'Leo',i:'🦁'},{n:'Mel',i:'🍯'},{n:'Ivy',i:'🌿'},{n:'Zeca',i:'🐸'},{n:'Tati',i:'🦄'},{n:'Gui',i:'⚡'},{n:'Lia',i:'🌸'},{n:'Duda',i:'🐳'},{n:'Noa',i:'🦉'}];
+const BOT_NAMES=[{n:'Beto',i:'🤖'},{n:'Lili',i:'🦄'},{n:'Max',i:'🐯'},{n:'Zoe',i:'🦊'}];
+const STICKERS=[
+ {e:'🏆',t:'Vitória',auto:'win'},{e:'🔥',t:'Tá pegando fogo',auto:'streak'},{e:'🎯',t:'Na mosca',auto:'bullseye'},
+ {e:'👏',t:'Boa'},{e:'💪',t:'Mandou bem'},{e:'😂',t:'Kkkk'},{e:'😮',t:'Uau'},
+ {e:'😤',t:'Vou ganhar'},{e:'😢',t:'Que azar',auto:'lose'},{e:'🍀',t:'Sorte'},
+ {e:'⚔️',t:'Batalha'},{e:'👑',t:'Sou o rei'}];
+const MAX_ATTEMPTS=6;
+
+/* ===== Estado ===== */
+let profile=JSON.parse(localStorage.getItem('bm_profile')||'null');
+let stats=JSON.parse(localStorage.getItem('bm_stats')||'{"games":0,"wins":0,"streak":0,"best":null}');
+let theme=localStorage.getItem('bm_theme')||'pergaminho';
+if(!THEMES.find(t=>t.id===theme))theme='pergaminho';
+let level=localStorage.getItem('bm_level')||'facil';
+if(!LEVELS[level])level='facil';
+let state=null,timerInt=null,startTime=0;
+let selectedIcon=profile?.icon||'⚡',avatarData=profile?.photo||null;
+/* builder: lado esquerdo digitado no visor */
+let bShape=null,bLeft='';
+
+function $(id){return document.getElementById(id)}
+function showScreen(name){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));$('screen-'+name).classList.add('active');window.scrollTo(0,0)}
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2600)}
+function rnd(a,b){return a+Math.floor(Math.random()*(b-a+1))}
+function randomCharacter(){return CHARS[Math.floor(Math.random()*CHARS.length)]}
+
+/* ===== Avaliador de equações ===== */
+function evalLeft(s){
+ try{
+  let toks=[],i=0;
+  while(i<s.length){
+   const ch=s[i];
+   if(ch==='√'){let j=i+1,num='';while(j<s.length&&/\d/.test(s[j])){num+=s[j];j++}if(!num)return null;const r=Math.sqrt(Number(num));if(!Number.isInteger(r))return null;toks.push({num:r});i=j;continue}
+   if(/\d/.test(ch)){let j=i,num='';while(j<s.length&&/\d/.test(s[j])){num+=s[j];j++}let v=Number(num);if(s[j]==='²'){v=v*v;j++}else if(s[j]==='³'){v=v*v*v;j++}toks.push({num:v});i=j;continue}
+   if('+-×÷−'.includes(ch)){toks.push({op:ch==='-'?'−':ch});i++;continue}
+   return null;
+  }
+  if(!toks.length||toks[0].op||toks[toks.length-1].op)return null;
+  for(let k=0;k<toks.length;k++){if(k%2===0&&toks[k].op!==undefined)return null;if(k%2===1&&!toks[k].op)return null}
+  let a=[toks[0]];
+  for(let k=1;k<toks.length;k+=2){const op=toks[k].op,b=toks[k+1].num;
+   if(op==='×')a[a.length-1]={num:a[a.length-1].num*b};
+   else if(op==='÷'){if(b===0||a[a.length-1].num%b!==0)return null;a[a.length-1]={num:a[a.length-1].num/b}}
+   else a.push(toks[k],toks[k+1]);
+  }
+  let v=a[0].num;
+  for(let k=1;k<a.length;k+=2){v=a[k].op==='+'?v+a[k+1].num:v-a[k+1].num}
+  return Number.isInteger(v)?v:null;
+ }catch(e){return null}
+}
+function evalEquation(str){
+ const parts=str.split('=');
+ if(parts.length!==2)return{valid:false};
+ if(!/^\d+$/.test(parts[1]))return{valid:false};
+ const v=evalLeft(parts[0]);
+ if(v===null)return{valid:false};
+ return{valid:v===Number(parts[1]),value:v};
+}
+function evaluateGuess(guess,target){
+ const res=Array(target.length).fill('absent');const counts={};
+ for(let i=0;i<target.length;i++){if(guess[i]===target[i])res[i]='correct';else counts[target[i]]=(counts[target[i]]||0)+1}
+ for(let i=0;i<target.length;i++){if(res[i]==='correct')continue;if(counts[guess[i]]>0){res[i]='present';counts[guess[i]]--}}
+ return res;
+}
+
+/* ===== Temas / perfil ===== */
+function applyTheme(id){theme=id;document.documentElement.setAttribute('data-theme',id);localStorage.setItem('bm_theme',id);renderThemes()}
+function cycleTheme(){const i=THEMES.findIndex(t=>t.id===theme);applyTheme(THEMES[(i+1)%THEMES.length].id)}
+function renderThemes(){$('themePicker').innerHTML=THEMES.map(t=>`<button class="theme-chip ${t.id===theme?'sel':''}" onclick="applyTheme('${t.id}')">${t.name}</button>`).join('')}
+function renderIcons(){$('iconPicker').innerHTML=ICONS.map(i=>`<button class="icon-btn ${i===selectedIcon?'sel':''}" onclick="selectedIcon='${i}';updateAvatarPreview();renderIcons()">${i}</button>`).join('')}
+function updateAvatarPreview(){$('avatarPreview').innerHTML=avatarData?`<img src="${avatarData}">`:selectedIcon}
+function loadProfileIntoForm(){if(profile){$('nameInput').value=profile.name;selectedIcon=profile.icon;avatarData=profile.photo}updateAvatarPreview();renderIcons()}
+function saveProfile(){const typed=$('nameInput').value.trim();const rc=randomCharacter();const name=typed||rc.n;if(!typed){selectedIcon=rc.i;avatarData=null}profile={name,icon:selectedIcon,photo:avatarData};localStorage.setItem('bm_profile',JSON.stringify(profile));toast(typed?('Perfil salvo! Bem-vindo, '+name):('Seu personagem é '+name+' — pode trocar depois no perfil'));renderHome();showScreen('home')}
+function skipProfile(){const rc=randomCharacter();profile={name:rc.n,icon:rc.i,photo:null};localStorage.setItem('bm_profile',JSON.stringify(profile));toast('Seu personagem é '+rc.n+' — pode trocar depois no perfil');renderHome();showScreen('home')}
+$('photoInput').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{avatarData=r.result;updateAvatarPreview()};r.readAsDataURL(f)});
+
+/* ===== Níveis / home ===== */
+function setLevel(lv){level=lv;localStorage.setItem('bm_level',lv);renderLevels()}
+function renderLevels(){
+ $('levelPicker').innerHTML=Object.entries(LEVELS).map(([id,l])=>`<div class="level ${id===level?'sel':''}" onclick="setLevel('${id}')"><b>${l.label}</b><span>${l.ops}</span><span class="tag">Até 14 símbolos</span></div>`).join('');
+ $('levelDesc').textContent=LEVELS[level].desc;
+}
+function renderHome(){
+ $('homeName').textContent=profile?.name||'Você';
+ $('homeStats').innerHTML=[['🎮',stats.games,'partidas'],['🏆',stats.wins,'vitórias'],['🔥',stats.streak,'sequência'],['⭐',stats.best||'—','melhor']].map(([e,v,l])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+ renderLevels();
+}
+
+/* ===== Stickers ===== */
+function stickerByAuto(kind){return STICKERS.find(s=>s.auto===kind)}
+function showFloatingSticker(st,from){const f=$('floatSticker');$('floatEmoji').textContent=st.e;$('floatText').textContent=(from?from+': ':'')+st.t;f.classList.add('show');clearTimeout(f._t);f._t=setTimeout(()=>f.classList.remove('show'),2400)}
+function addToFeed(st,from){const feed=$('stickerFeed');if(!feed)return;const div=document.createElement('div');div.className='feed-item';div.innerHTML=`<span class="em">${st.e}</span><span><b>${from}</b> <span>mandou ${st.t}</span></span>`;feed.prepend(div);while(feed.children.length>4)feed.lastChild.remove()}
+function sendSticker(idx){const st=STICKERS[idx];if(!st)return;const me=profile?.name||'Você';showFloatingSticker(st,me);addToFeed(st,me);closeStickerTray();const rivals=state?state.targets.filter(t=>!t.solved):[];if(state&&rivals.length){setTimeout(()=>{const bot=rivals[Math.floor(Math.random()*rivals.length)];const replies=STICKERS.filter(s=>['😂','👏','😮','😤','💪'].includes(s.e));const r=replies[Math.floor(Math.random()*replies.length)];showFloatingSticker(r,bot.name);addToFeed(r,bot.name)},1400+Math.random()*1200)}}
+function sendRandomSticker(){sendSticker(Math.floor(Math.random()*STICKERS.length))}
+function openStickerTray(){$('stickerGrid').innerHTML=STICKERS.map((s,i)=>`<div class="sticker-item" onclick="sendSticker(${i})"><span class="em">${s.e}</span><span>${s.t}${s.auto?' • auto':''}</span></div>`).join('');$('stickerModal').classList.add('show')}
+function closeStickerTray(){$('stickerModal').classList.remove('show')}
+function autoSticker(kind,from){const st=stickerByAuto(kind);if(!st)return;showFloatingSticker(st,from||(profile?.name||'Você'));addToFeed(st,from||(profile?.name||'Você'))}
+
+/* ===== Equações: sorteio ===== */
+function shapeLeft(shape,vals){
+ let out='';
+ shape.slots.forEach((sl,i)=>{
+  if(sl.k==='n')out+=String(vals[i]);
+  else if(sl.k==='o')out+=vals[i];
+  else if(sl.k==='sq')out+='²';
+  else if(sl.k==='rt')out+='√';
+ });
+ return out;
+}
+function shapeEquation(shape,vals){
+ const left=shapeLeft(shape,vals);const v=evalLeft(left);
+ if(v===null||v<shape.rmin||v>shape.rmax)return null;
+ const eq=left+'='+v;
+ if(eq.length>MAX_LEN)return null;
+ return eq;
+}
+function randomShapeEq(shape){
+ for(let t=0;t<500;t++){
+  const vals=shape.slots.map(sl=>{
+   if(sl.k==='n'){
+    if(sl.squares){const r=rnd(32,99);return r*r}
+    return rnd(sl.min,sl.max);
+   }
+   if(sl.k==='o')return sl.ops[Math.floor(Math.random()*sl.ops.length)];
+   return null;
+  });
+  const eq=shapeEquation(shape,vals);
+  if(eq)return{eq,vals};
+ }
+ return null;
+}
+function randomBotEq(){
+ const shapes=SHAPES[level];
+ const shape=shapes[Math.floor(Math.random()*shapes.length)];
+ const r=randomShapeEq(shape);
+ return r?r.eq:'12+34=46';
+}
+
+/* ===== Builder (visor) ===== */
+function shapeAllowedOps(shape){
+ const s=new Set();
+ shape.slots.forEach(sl=>{if(sl.k==='o')sl.ops.forEach(o=>s.add(o));if(sl.k==='sq')s.add('²');if(sl.k==='rt')s.add('√')});
+ return s;
+}
+function builderCheck(){
+ if(!bLeft)return{ok:false,why:'Digite sua conta no visor.'};
+ const v=evalLeft(bLeft);
+ if(v===null)return{ok:false,why:'Essa conta não fecha — confira os números e sinais.'};
+ const total=bLeft.length+1+String(v).length;
+ if(total>MAX_LEN)return{ok:false,why:'A equação passa de 14 símbolos ('+total+'). Encurte um pouco.'};
+ if(v<bShape.rmin||v>bShape.rmax)return{ok:false,why:'O resultado precisa estar entre '+bShape.rmin+' e '+bShape.rmax+'.'};
+ const allowed=shapeAllowedOps(bShape);
+ for(const ch of bLeft){if('+-×÷²√'.includes(ch)&&!allowed.has(ch))return{ok:false,why:'Nesse tipo de conta só vale usar: '+[...allowed].join(' ')+'.'}}
+ if(![...bLeft].some(ch=>allowed.has(ch)))return{ok:false,why:'Falta a operação — toque num sinal.'};
+ return{ok:true,value:v,total};
+}
+function openBuilder(title,sub){
+ $('builderTitle').textContent=title||'Monte sua equação secreta';
+ $('builderSub').textContent=sub||'Digite a conta no visor — o resultado aparece sozinho. No máximo 14 símbolos.';
+ const shapes=SHAPES[level];
+ bShape=shapes[0];bLeft='';
+ $('shapeBtns').innerHTML=shapes.map((s,i)=>`<button class="shape-btn ${i===0?'sel':''}" onclick="pickShape(${i})">${s.label}</button>`).join('');
+ renderBuilder();
+ showScreen('builder');
+}
+function pickShape(i){
+ bShape=SHAPES[level][i];bLeft='';
+ document.querySelectorAll('#shapeBtns .shape-btn').forEach((b,j)=>b.classList.toggle('sel',j===i));
+ renderBuilder();
+}
+function randomizeBuilder(){
+ const r=randomShapeEq(bShape);
+ if(!r){toast('Não consegui sortear — tente de novo');return}
+ bLeft=r.eq.split('=')[0];
+ renderBuilder();
+}
+function renderBuilder(){
+ const chk=builderCheck();
+ const eqEl=$('builderEq');
+ if(!bLeft){eqEl.innerHTML='<span class="ph">Digite sua conta…</span>';$('builderResult').textContent=''}
+ else if(chk.ok){eqEl.textContent=bLeft+' = '+chk.value;$('builderResult').textContent='✓ conta fecha!'}
+ else{eqEl.textContent=bLeft;$('builderResult').textContent=''}
+ $('builderCount').textContent=(chk.ok?chk.total:bLeft.length)+'/14 símbolos';
+ $('eqWarn').textContent=chk.ok?'':chk.why;
+ $('btnHideEq').disabled=!chk.ok;
+ const allowed=[...shapeAllowedOps(bShape)];
+ const keys=['7','8','9','4','5','6','1','2','3','0',...allowed,'⌫'];
+ $('builderKb').innerHTML=keys.map(k=>{
+  const cls='key'+(('+-×÷²√'.includes(k))?' op':'');
+  return `<button class="${cls}" onclick="builderKey('${k}')">${k}</button>`;
+ }).join('');
+}
+function builderKey(k){
+ if(k==='⌫'){bLeft=bLeft.slice(0,-1);renderBuilder();return}
+ if(bLeft.length>=MAX_LEN){toast('No máximo 14 símbolos!');return}
+ bLeft+=k;renderBuilder();
+}
+function confirmEquation(){
+ const chk=builderCheck();if(!chk.ok)return;
+ state.myEq=bLeft+'='+chk.value;
+ if(state.phase==='rebuild'){state.phase='play';state.bots.forEach(b=>{b.turns=0;b.K=rnd(7,9)});renderMyEq();renderAttackPanel();showScreen('game');toast('Nova equação escondida!');return}
+ startPlay();
+}
+
+/* ===== Modos ===== */
+function startSolo(){
+ state={mode:'solo',phase:'play',myEq:null,targets:[{name:'Beto',icon:'🤖',eq:randomBotEq(),guesses:[],input:'',solved:false,over:false,keyState:{}}],cur:0,myPoints:0,botPoints:0,shields:0,bots:[],over:false,hintUsed:false};
+ startPlay();
+}
+function startDuel(){
+ state={mode:'duelo',phase:'build',myEq:null,targets:[{name:'Beto',icon:'🤖',eq:randomBotEq(),guesses:[],input:'',solved:false,over:false,keyState:{}}],cur:0,myPoints:0,botPoints:0,shields:0,bots:[{name:'Beto',icon:'🤖',K:rnd(5,6),turns:0,points:0}],over:false,hintUsed:false};
+ openBuilder('Monte sua equação secreta','O Beto está montando a dele. Quem descobrir a equação do outro primeiro, ganha!');
+}
+function startBattle(){
+ const bots=BOT_NAMES.slice(0,3).map(b=>({name:b.n,icon:b.i,eq:randomBotEq(),guesses:[],input:'',solved:false,over:false,keyState:{}}));
+ state={mode:'batalha',phase:'build',myEq:null,targets:bots,cur:0,myPoints:0,botPoints:0,shields:3,bots:bots.map(b=>({name:b.name,icon:b.icon,K:rnd(7,9),turns:0,points:0})),over:false,hintUsed:false};
+ openBuilder('Monte sua equação secreta','3 rivais vão tentar descobrir a sua. Se descobrirem, você perde um escudo 🛡️ e monta outra!');
+}
+function createRoom(){const code='BTL-'+Math.floor(1000+Math.random()*9000);$('roomCode').textContent=code;$('lobbyMode').textContent=LEVELS[level].label.toUpperCase();$('lobbyInfo').textContent='Nível '+LEVELS[level].label+' • cada um monta sua equação • quem descobrir primeiro ganha';showScreen('lobby');renderLobby([profile],true);const bots=BOT_NAMES.slice(0,2+Math.floor(Math.random()*2));bots.forEach((b,i)=>setTimeout(()=>{renderLobby([profile,...bots.slice(0,i+1)],true);toast(b.n+' entrou na sala!')},900*(i+1)));setTimeout(()=>{$('btnStartBattle').disabled=false;$('btnStartBattle').textContent='▶ Começar batalha ('+(1+bots.length)+' jogadores)';$('lobbyBar').style.width='100%'},900*(bots.length+1))}
+function joinRoomPrompt(){const code=prompt('Digite o código da sala (ex: BTL-4821):');if(!code)return;$('roomCode').textContent=code.toUpperCase();$('lobbyMode').textContent='ENTRANDO • '+LEVELS[level].label;showScreen('lobby');renderLobby([BOT_NAMES[0],BOT_NAMES[1],profile],false);$('btnStartBattle').disabled=false;$('btnStartBattle').textContent='▶ Entrar na batalha';toast('Você entrou na sala '+code.toUpperCase())}
+function renderLobby(players,isHost){$('lobbyPlayers').innerHTML=players.map((p)=>{const isMe=p===profile||p.name===profile?.name;const av=p.photo?`<img src="${p.photo}">`:(p.i||p.icon||'🎮');return `<div class="player"><span class="av">${av}</span><div class="info"><b>${p.n||p.name} ${isMe?'(você)':''}</b><div class="bar"><i style="width:${isHost?100:70}%"></i></div></div><span class="pts">${isMe?'PRONTO':'NA SALA'}</span></div>`}).join('');$('lobbyBar').style.width=(players.length/4*100)+'%'}
+function beginBattleFromLobby(){startBattle()}
+function copyCode(){const c=$('roomCode').textContent;if(navigator.clipboard)navigator.clipboard.writeText(c);toast('Código '+c+' copiado!')}
+
+/* ===== Jogo (visor) ===== */
+function startPlay(){
+ state.phase='play';
+ $('gameModeBadge').textContent=state.mode==='solo'?'TREINO SOLO':state.mode==='duelo'?'DUELO 1×1':'BATALHA 1×3';
+ $('gameMeta').textContent=LEVELS[level].label+' • '+LEVELS[level].ops+' • '+MAX_ATTEMPTS+' tentativas por equação • Tema: '+THEMES.find(t=>t.id===theme).name;
+ $('myEqCard').style.display=state.myEq?'block':'none';
+ $('targetTabs').style.display=state.mode==='batalha'?'flex':'none';
+ $('battlePanel').style.display=state.mode==='solo'?'none':'block';
+ $('hintBtn').textContent='💡 Dica (1)';
+ renderMyEq();renderTargetTabs();renderAttackPanel();renderTarget();
+ const _feed=$('stickerFeed');if(_feed)_feed.innerHTML='';
+ showScreen('game');startTimer();
+ toast(state.mode==='solo'?'Descubra a equação do Beto em até '+MAX_ATTEMPTS+' tentativas!':state.mode==='duelo'?'Equações escondidas! Descubra a do Beto antes que ele descubra a sua!':'Batalha! Descubra as 3 equações — e proteja a sua!');
+}
+function renderMyEq(){
+ if(!state.myEq)return;
+ $('myEqText').textContent=state.myEq;
+ $('shieldRow').textContent=state.mode==='batalha'?'🛡️'.repeat(state.shields)+'  ('+state.shields+' escudos)':'';
+ $('myEqHint').textContent=state.mode==='duelo'?'O Beto está tentando descobrir essa equação...':state.mode==='batalha'?'Se um rival descobrir, você perde um escudo e monta outra.':'';
+}
+function curTarget(){return state.targets[state.cur]}
+function renderTargetTabs(){
+ if(state.mode!=='batalha')return;
+ $('targetTabs').innerHTML=state.targets.map((t,i)=>`<div class="tab ${i===state.cur?'sel':''} ${t.solved?'done':''}" onclick="switchTarget(${i})">${t.icon} ${t.name}<small>${t.solved?'✅ Descoberta!':t.guesses.length+'/'+MAX_ATTEMPTS+' tentativas'}</small></div>`).join('');
+}
+function switchTarget(i){if(state.targets[i].solved||state.targets[i].over)return;state.cur=i;renderTargetTabs();renderTarget()}
+function renderTarget(){
+ const t=curTarget();
+ $('targetLabel').textContent='Descubra a equação de '+t.name;
+ $('targetHint').textContent=t.eq.length+' símbolos · '+(MAX_ATTEMPTS-t.guesses.length)+' tentativas restantes'+(t.solved?' · ✅ você descobriu: '+t.eq:'');
+ renderDisplay();renderKeyboard();renderHistory();
+}
+function renderDisplay(){
+ const t=curTarget();
+ const eqEl=$('guessEq');
+ eqEl.innerHTML=t.input?escapeHtml(t.input):'<span class="ph">Digite seu palpite…</span>';
+ $('guessCount').textContent=t.input.length+'/'+t.eq.length+' símbolos';
+}
+function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function renderKeyboard(){
+ const t=curTarget();
+ const keys=['7','8','9','÷','4','5','6','×','1','2','3','−','0','²','√','+','=','⌫'];
+ let html=keys.map(k=>{
+  const st=t.keyState[k];
+  const cls='key'+(('+-×÷²√='.includes(k))?' op':'')+(st?' '+st:'');
+  return `<button class="${cls}" onclick="pressKey('${k}')">${k}</button>`;
+ }).join('');
+ html+=`<button class="key test wide" onclick="submitGuess()">✓ TESTAR</button>`;
+ $('keyboard').innerHTML=html;
+}
+function renderHistory(){
+ const t=curTarget();
+ const h=$('history');
+ if(!t.guesses.length){h.innerHTML='<div class="strip empty">Nenhum palpite ainda — digite sua primeira equação no visor.</div>';return}
+ h.innerHTML=t.guesses.map((g,i)=>{
+  const chs=[...g.guess].map((c,j)=>`<span class="ch ${g.res[j]}">${c}</span>`).join('');
+  return `<div class="strip">${chs}<span class="n">#${i+1}</span></div>`;
+ }).join('');
+}
+function pressKey(k){
+ if(!state||state.over||state.phase!=='play')return;
+ const t=curTarget();if(t.solved||t.over)return;
+ if(k==='⌫'){t.input=t.input.slice(0,-1);renderDisplay();return}
+ if(t.input.length>=t.eq.length){toast('O palpite tem que ter '+t.eq.length+' símbolos — igual à equação do rival');return}
+ t.input+=k;renderDisplay();
+}
+function submitGuess(){
+ const t=curTarget();
+ if(t.input.length<t.eq.length){shakeDisplay();toast('Faltam '+(t.eq.length-t.input.length)+' símbolo(s) — complete o palpite');return}
+ const guess=t.input;
+ const chk=evalEquation(guess);
+ if(!chk.valid){shakeDisplay();toast('Essa conta não fecha — confira o resultado!');return}
+ const res=evaluateGuess(guess,t.eq);
+ t.guesses.push({guess,res});
+ // cores do teclado: correct > present > absent
+ [...guess].forEach((c,i)=>{
+  const cur=t.keyState[c];
+  const rank={correct:3,present:2,absent:1};
+  if(!cur||rank[res[i]]>rank[cur])t.keyState[c]=res[i];
+ });
+ const won=guess===t.eq;const greens=res.filter(r=>r==='correct').length;
+ if(greens>=Math.ceil(t.eq.length/2)&&!won)setTimeout(()=>autoSticker('bullseye'),300);
+ t.input='';
+ renderDisplay();renderKeyboard();renderHistory();
+ setTimeout(()=>{
+  if(won)return onTargetSolved(t);
+  if(t.guesses.length>=MAX_ATTEMPTS){t.over=true;onTargetFailed(t)}
+  else botTurn();
+  renderTargetTabs();renderTarget();renderAttackPanel();
+ },350);
+}
+function shakeDisplay(){const d=$('guessDisplay');d.classList.remove('shake');void d.offsetWidth;d.classList.add('shake')}
+function useHint(){
+ if(!state||state.over||state.hintUsed||state.phase!=='play')return;
+ const t=curTarget();if(t.solved||t.over)return;
+ state.hintUsed=true;$('hintBtn').textContent='💡 Dica usada';
+ const known=new Set();t.guesses.forEach(g=>{g.res.forEach((r,i)=>{if(r==='correct')known.add(i)})});
+ const unrevealed=[];for(let i=0;i<t.eq.length;i++)if(!known.has(i))unrevealed.push(i);
+ if(!unrevealed.length){toast('Você já sabe todos os símbolos!');return}
+ const pos=unrevealed[Math.floor(Math.random()*unrevealed.length)];
+ toast(`Dica: o símbolo da posição ${pos+1} é “${t.eq[pos]}”`);
+}
+function renderAttackPanel(){
+ if(state.mode==='solo')return;
+ $('battlePlayers').innerHTML=state.bots.map(b=>{
+  const discovered=Math.floor(b.turns/b.K*state.myEq.length);
+  return `<div class="player"><span class="av">${b.icon}</span><div class="info"><b>${b.name} ${b.points?('• '+b.points+' ponto(s)') :''}</b><div class="bar"><i style="width:${Math.min(100,discovered/state.myEq.length*100)}%"></i></div></div><span class="pts">${discovered}/${state.myEq.length} símbolos</span><span class="st">${discovered>=state.myEq.length?'descobriu!':'investigando'}</span></div>`;
+ }).join('');
+}
+function botTurn(){
+ if(state.mode==='solo'||state.over||!state.myEq)return;
+ if(state.mode==='duelo'){
+  const b=state.bots[0];b.turns++;
+  if(b.turns>=b.K){return endGame(false,'O '+b.name+' descobriu sua equação primeiro! Era '+state.myEq+'.')}
+  toast('🤖 '+b.name+' está investigando sua equação...');
+ }else{
+  const idx=state._botIdx||0;const b=state.bots[idx];state._botIdx=(idx+1)%state.bots.length;
+  b.turns++;
+  if(b.turns>=b.K){
+   b.points++;state.botPoints++;
+   state.shields--;
+   renderMyEq();
+   if(state.shields<=0)return endGame(false,'O '+b.name+' descobriu sua equação e você ficou sem escudos! Era '+state.myEq+'.');
+   toast('⚠️ '+b.name+' descobriu sua equação! Você perdeu um escudo.');
+   state.phase='rebuild';
+   setTimeout(()=>openBuilder('Sua equação foi descoberta!','Monte uma nova equação secreta para continuar.'),1200);
+   return;
+  }
+ }
+ renderAttackPanel();
+}
+function onTargetSolved(t){
+ t.solved=true;state.myPoints++;
+ autoSticker(state.myPoints>=2?'streak':'win');
+ if(state.mode==='solo')return endGame(true,'Você descobriu a equação do '+t.name+': '+t.eq);
+ if(state.mode==='duelo')return endGame(true,'Você descobriu primeiro! A equação do '+t.name+' era '+t.eq+'.');
+ toast('🎉 Você descobriu a equação de '+t.name+'! ('+state.myPoints+'/3)');
+ if(state.myPoints>=3)return endGame(true,'Você descobriu as 3 equações antes dos rivais!');
+ const next=state.targets.findIndex(x=>!x.solved&&!x.over);
+ if(next>=0){state.cur=next}
+ renderTargetTabs();renderTarget();
+}
+function onTargetFailed(t){
+ if(state.mode==='solo')return endGame(false,'Suas tentativas acabaram. A equação era '+t.eq+'.');
+ if(state.mode==='duelo'){
+  const myBest=Math.max(0,...t.guesses.map(g=>g.res.filter(r=>r==='correct').length));
+  const botFound=Math.floor(state.bots[0].turns/state.bots[0].K*state.myEq.length);
+  if(myBest>botFound)return endGame(true,'Ninguém descobriu, mas você chegou mais perto! ('+myBest+' símbolos certos contra '+botFound+' do rival)');
+  if(botFound>myBest)return endGame(false,'Ninguém descobriu, mas o rival chegou mais perto. A equação era '+t.eq+'.');
+  return endGame(null,'Empate! Ninguém descobriu a equação do outro.');
+ }
+ if(state.targets.every(x=>x.solved||x.over)){
+  if(state.myPoints>state.botPoints)return endGame(true,'Fim! Você descobriu '+state.myPoints+' equação(ões) contra '+state.botPoints+' dos rivais.');
+  if(state.botPoints>state.myPoints)return endGame(false,'Fim! Os rivais descobriram mais equações que você.');
+  return endGame(null,'Empate! Todo mundo no mesmo placar.');
+ }
+ const next=state.targets.findIndex(x=>!x.solved&&!x.over);
+ if(next>=0)state.cur=next;
+}
+function startTimer(){clearInterval(timerInt);startTime=Date.now();$('gameTimer').textContent='00:00';timerInt=setInterval(()=>{const s=Math.floor((Date.now()-startTime)/1000);$('gameTimer').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},1000)}
+function endGame(won,msg){
+ if(state.over)return;
+ state.over=true;clearInterval(timerInt);
+ if(won===true){if(stats.streak>=1)setTimeout(()=>autoSticker('streak'),300);else setTimeout(()=>autoSticker('win'),300)}
+ else if(won===false)setTimeout(()=>autoSticker('lose'),300);
+ const secs=Math.floor((Date.now()-startTime)/1000);
+ const attemptsUsed=state.targets.reduce((a,t)=>a+t.guesses.length,0);
+ stats.games++;if(won===true){stats.wins++;stats.streak++;if(!stats.best||attemptsUsed<stats.best)stats.best=attemptsUsed}else if(won===false){stats.streak=0}
+ localStorage.setItem('bm_stats',JSON.stringify(stats));
+ let pts=0;if(won===true){pts=Math.max(100,1000-attemptsUsed*80-secs*2);if(state.mode!=='solo'&&state.botPoints===0)pts+=500}
+ $('resultEmoji').textContent=won===true?'🏆':won===false?'😢':'🤝';
+ $('resultTitle').textContent=won===true?'Você venceu!':won===false?'O rival venceu...':'Empate!';
+ $('resultText').textContent=(msg||'')+' • '+attemptsUsed+' palpite(s) em '+secs+'s • Nível '+LEVELS[level].label+(state.mode==='batalha'?' • Placar: você '+state.myPoints+' × '+state.botPoints+' rivais':'');
+ $('resultWord').textContent=state.myEq?('Sua equação era: '+state.myEq):'';
+ $('resultPoints').textContent=won===true?`+${pts} pontos`:'';
+ $('resultModal').classList.add('show');
+ const d=$('discoveries');if(won&&d)d.textContent='Última vitória: '+LEVELS[level].label+' • '+attemptsUsed+' palpite(s)';
+ renderTargetTabs();
+}
+function closeResult(){$('resultModal').classList.remove('show')}
+function newGameSameMode(){closeResult();if(state.mode==='solo')startSolo();else if(state.mode==='duelo')startDuel();else startBattle()}
+function quitGame(){clearInterval(timerInt);closeResult();state=null;renderHome();showScreen('home')}
+
+function installPWA(){if(deferredPrompt){deferredPrompt.prompt();deferredPrompt.userChoice.then(()=>{deferredPrompt=null});return}toast('Para instalar: menu do navegador → Adicionar à tela inicial 📱')}
+let deferredPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e});
+if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})})}
+
+applyTheme(theme);renderIcons();loadProfileIntoForm();updateAvatarPreview();setLevel(level);
+if(profile){renderHome();showScreen('home')}else{showScreen('onboarding');renderThemes()}
+</script>
+</body>
+</html>
