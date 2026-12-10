@@ -1,4 +1,4 @@
-const CACHE = 'battle-math-v4';
+const CACHE = 'battle-math-v5';
 const ASSETS = ['./', 'index.html', 'room-net.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
