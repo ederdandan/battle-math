@@ -253,22 +253,24 @@ input[type=text]{width:100%;padding:13px;border:2px solid var(--line);border-rad
   <button class="btn" onclick="startSolo()">▶ Treino solo — descubra a equação do bot</button>
   <button class="btn secondary" onclick="startDuel()">⚔️ Duelo 1×1 contra o bot</button>
   <button class="btn secondary" onclick="startBattle()">🔥 Batalha 1×3 contra bots</button>
-  <button class="btn ghost" onclick="createRoom()">👥 Criar sala (simulada)</button>
-  <button class="btn ghost" onclick="joinRoomPrompt()">🔑 Entrar numa sala</button>
+  <button class="btn ghost" onclick="createRoomOnline()">👥 Criar sala online</button>
+  <button class="btn ghost" onclick="openJoinModal()">🔑 Entrar numa sala</button>
   <div class="card"><b>Temas</b><div class="themes" id="themePicker"></div></div>
   <div class="card" style="text-align:center">📱 Instale como app <span style="font-weight:600">— funciona offline</span> <button class="btn secondary" style="margin-top:10px" onclick="installPWA()">Instalar</button></div>
   <div class="stats" id="homeStats"></div>
   <p class="hint" id="discoveries"></p>
+  <p class="hint">Battle Matemática v4 • salas online (P2P) • solo e bots funcionam offline</p>
 </section>
 
 <!-- LOBBY -->
 <section class="screen" id="screen-lobby">
-  <div class="topbar"><button onclick="showScreen('home')">← Voltar</button><span class="badge">SALA • <b id="lobbyMode">BATALHA</b></span><button onclick="copyCode()">Copiar código</button></div>
-  <div class="card" style="text-align:center"><p class="eyebrow">Código da sala</p><div class="room-code" id="roomCode">BTL-0000</div><p style="font-size:13px;color:var(--muted)" id="lobbyInfo">Compartilhe o código. Os oponentes entram e a batalha começa.</p><div class="progress-line"><i id="lobbyBar" style="width:25%"></i></div></div>
+  <div class="topbar"><button onclick="leaveRoomAndHome()">← Sair da sala</button><span class="badge">SALA • <b id="lobbyMode">BATALHA</b></span><button onclick="copyCode()">Copiar código</button></div>
+  <div class="card" style="text-align:center"><p class="eyebrow">Código da sala</p><div class="room-code" id="roomCode">····</div><p style="font-size:13px;color:var(--muted)" id="lobbyInfo">Compartilhe o código. Os oponentes entram e a batalha começa.</p><div class="progress-line"><i id="lobbyBar" style="width:25%"></i></div>
+  <button class="btn secondary" onclick="copyInviteLink()">🔗 Copiar link de convite</button></div>
   <div class="players" id="lobbyPlayers"></div>
-  <button class="btn" id="btnStartBattle" onclick="beginBattleFromLobby()" disabled>Aguardando jogadores…</button>
-  <button class="btn secondary" onclick="startBattle()">⚡ Começar agora contra bots</button>
-  <p class="hint">Por enquanto, os rivais são bots. Na versão com salas reais, cada jogador monta sua equação no próprio celular e os palpites viajam por P2P — a equação só é revelada quando alguém descobre.</p>
+  <button class="btn" id="btnReady" onclick="netToggleReady()" style="display:none">🙋 Estou pronto</button>
+  <button class="btn" id="btnStartRoom" onclick="netStartMatch()" disabled style="display:none">Aguardando jogadores…</button>
+  <p class="hint">Sala online de verdade (P2P): cada jogador monta sua equação no próprio celular. Só as cores dos palpites viajam — a equação nunca sai do aparelho. 2 jogadores = duelo; 3–4 = batalha em anel (cada um descobre a equação do próximo no círculo).</p>
 </section>
 
 <!-- BUILDER -->
@@ -309,9 +311,18 @@ input[type=text]{width:100%;padding:13px;border:2px solid var(--line);border-rad
     <button class="btn secondary" style="flex:1" id="hintBtn" onclick="useHint()">💡 Dica (1)</button>
     <button class="btn ghost" style="flex:1" onclick="openStickerTray()">😀 Mandar sticker</button>
   </div>
-  <div class="players" id="battlePanel" style="display:none"><p style="font-size:13px;font-weight:800">🕵️ O quanto já descobriram da SUA equação</p><div id="battlePlayers"></div></div>
+  <div class="players" id="battlePanel" style="display:none"><p style="font-size:13px;font-weight:800" id="battlePanelTitle">🕵️ O quanto já descobriram da SUA equação</p><div id="battlePlayers"></div></div>
   <div class="feed" id="stickerFeed"></div>
 </section>
+
+<!-- ENTRAR NA SALA -->
+<div class="modal" id="joinModal"><div class="sheet">
+  <h3>🔑 Entrar numa sala</h3>
+  <p>Digite o código de 4 letras da sala (ou cole o link de convite — o código é reconhecido sozinho).</p>
+  <input type="text" id="joinCodeInput" placeholder="Ex: 7K2P" maxlength="30" style="margin-top:14px;text-transform:uppercase">
+  <button class="btn" onclick="joinRoomOnline()">Entrar na sala</button>
+  <button class="btn ghost" onclick="closeJoinModal()">Cancelar</button>
+</div></div>
 
 <!-- RESULTADO -->
 <div class="modal" id="resultModal"><div class="sheet">
@@ -335,6 +346,8 @@ input[type=text]{width:100%;padding:13px;border:2px solid var(--line);border-rad
 <div class="float-sticker" id="floatSticker"><span class="em" id="floatEmoji">🏆</span><b id="floatText">Vitória!</b></div>
 <div class="toast" id="toast"></div>
 
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="room-net.js"></script>
 <script>
 /* ===== Dados ===== */
 const MAX_LEN=14;
@@ -383,6 +396,17 @@ let level=localStorage.getItem('bm_level')||'facil';
 if(!LEVELS[level])level='facil';
 let state=null,timerInt=null,startTime=0;
 let selectedIcon=profile?.icon||'⚡',avatarData=profile?.photo||null;
+/* ===== Sala online (motor-salas-p2p, room-net.js vendored) ===== */
+/* SEGREDO: a equação de cada jogador vive SÓ em state.myEq, no próprio
+   aparelho. O estado compartilhado (roomShared) e TODAS as mensagens do
+   motor carregam só: tentativas, nº de verdes, acertou/não, tamanho da
+   equação (eqLen) e stickers. O palpite viaja até o DONO da equação
+   (sendCustom 'guess'); o dono avalia com evaluateGuess() local e
+   devolve SÓ as cores (sendCustom 'guess-result'). */
+let net=null, roomShared=null, roomGameId=null, roomPendingGuess=false, roomBuilt=false;
+const ROOM_PREFIX='bm:', ROOM_PEER_PREFIX='battle-math-';
+const TEST_PEER=(typeof window!=='undefined'&&window.__BM_TEST_PEER__)?window.__BM_TEST_PEER__:null;
+const TEST_TIMING=(typeof window!=='undefined'&&window.__BM_TEST_TIMING__)?window.__BM_TEST_TIMING__:null;
 /* builder: lado esquerdo digitado no visor */
 let bShape=null,bLeft='';
 
@@ -438,8 +462,8 @@ function renderThemes(){$('themePicker').innerHTML=THEMES.map(t=>`<button class=
 function renderIcons(){$('iconPicker').innerHTML=ICONS.map(i=>`<button class="icon-btn ${i===selectedIcon?'sel':''}" onclick="selectedIcon='${i}';updateAvatarPreview();renderIcons()">${i}</button>`).join('')}
 function updateAvatarPreview(){$('avatarPreview').innerHTML=avatarData?`<img src="${avatarData}">`:selectedIcon}
 function loadProfileIntoForm(){if(profile){$('nameInput').value=profile.name;selectedIcon=profile.icon;avatarData=profile.photo}updateAvatarPreview();renderIcons()}
-function saveProfile(){const typed=$('nameInput').value.trim();const rc=randomCharacter();const name=typed||rc.n;if(!typed){selectedIcon=rc.i;avatarData=null}profile={name,icon:selectedIcon,photo:avatarData};localStorage.setItem('bm_profile',JSON.stringify(profile));toast(typed?('Perfil salvo! Bem-vindo, '+name):('Seu personagem é '+name+' — pode trocar depois no perfil'));renderHome();showScreen('home')}
-function skipProfile(){const rc=randomCharacter();profile={name:rc.n,icon:rc.i,photo:null};localStorage.setItem('bm_profile',JSON.stringify(profile));toast('Seu personagem é '+rc.n+' — pode trocar depois no perfil');renderHome();showScreen('home')}
+function saveProfile(){const typed=$('nameInput').value.trim();const rc=randomCharacter();const name=typed||rc.n;if(!typed){selectedIcon=rc.i;avatarData=null}profile={name,icon:selectedIcon,photo:avatarData};localStorage.setItem('bm_profile',JSON.stringify(profile));toast(typed?('Perfil salvo! Bem-vindo, '+name):('Seu personagem é '+name+' — pode trocar depois no perfil'));renderHome();showScreen('home');maybeOpenInvite()}
+function skipProfile(){const rc=randomCharacter();profile={name:rc.n,icon:rc.i,photo:null};localStorage.setItem('bm_profile',JSON.stringify(profile));toast('Seu personagem é '+rc.n+' — pode trocar depois no perfil');renderHome();showScreen('home');maybeOpenInvite()}
 $('photoInput').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{avatarData=r.result;updateAvatarPreview()};r.readAsDataURL(f)});
 
 /* ===== Níveis / home ===== */
@@ -458,7 +482,16 @@ function renderHome(){
 function stickerByAuto(kind){return STICKERS.find(s=>s.auto===kind)}
 function showFloatingSticker(st,from){const f=$('floatSticker');$('floatEmoji').textContent=st.e;$('floatText').textContent=(from?from+': ':'')+st.t;f.classList.add('show');clearTimeout(f._t);f._t=setTimeout(()=>f.classList.remove('show'),2400)}
 function addToFeed(st,from){const feed=$('stickerFeed');if(!feed)return;const div=document.createElement('div');div.className='feed-item';div.innerHTML=`<span class="em">${st.e}</span><span><b>${from}</b> <span>mandou ${st.t}</span></span>`;feed.prepend(div);while(feed.children.length>4)feed.lastChild.remove()}
-function sendSticker(idx){const st=STICKERS[idx];if(!st)return;const me=profile?.name||'Você';showFloatingSticker(st,me);addToFeed(st,me);closeStickerTray();const rivals=state?state.targets.filter(t=>!t.solved):[];if(state&&rivals.length){setTimeout(()=>{const bot=rivals[Math.floor(Math.random()*rivals.length)];const replies=STICKERS.filter(s=>['😂','👏','😮','😤','💪'].includes(s.e));const r=replies[Math.floor(Math.random()*replies.length)];showFloatingSticker(r,bot.name);addToFeed(r,bot.name)},1400+Math.random()*1200)}}
+function sendSticker(idx){const st=STICKERS[idx];if(!st)return;const me=profile?.name||'Você';
+ if(state&&state.room&&net){
+  closeStickerTray();
+  /* Anfitrião: o sendCustom já emite o evento localmente (eco). Convidado:
+     mostra local e manda — o anfitrião retransmite aos outros. */
+  if(net.isHost()){net.sendCustom('sticker',{emoji:st.e})}
+  else{showFloatingSticker(st,me);addToFeed(st,me);net.sendCustom('sticker',{emoji:st.e})}
+  return;
+ }
+ showFloatingSticker(st,me);addToFeed(st,me);closeStickerTray();const rivals=state?state.targets.filter(t=>!t.solved):[];if(state&&rivals.length){setTimeout(()=>{const bot=rivals[Math.floor(Math.random()*rivals.length)];const replies=STICKERS.filter(s=>['😂','👏','😮','😤','💪'].includes(s.e));const r=replies[Math.floor(Math.random()*replies.length)];showFloatingSticker(r,bot.name);addToFeed(r,bot.name)},1400+Math.random()*1200)}}
 function sendRandomSticker(){sendSticker(Math.floor(Math.random()*STICKERS.length))}
 function openStickerTray(){$('stickerGrid').innerHTML=STICKERS.map((s,i)=>`<div class="sticker-item" onclick="sendSticker(${i})"><span class="em">${s.e}</span><span>${s.t}${s.auto?' • auto':''}</span></div>`).join('');$('stickerModal').classList.add('show')}
 function closeStickerTray(){$('stickerModal').classList.remove('show')}
@@ -566,49 +599,349 @@ function builderKey(k){
 function confirmEquation(){
  const chk=builderCheck();if(!chk.ok)return;
  state.myEq=bLeft+'='+chk.value;
+ if(state.room){
+   /* Sala online: a equação fica SÓ aqui. Só o TAMANHO viaja (eqLen),
+      para o anfitrião saber que estou pronto e o rival saber quantos
+      símbolos tem a equação que ele vai descobrir. */
+   roomBuilt=true;
+   $('btnHideEq').disabled=true;
+   $('builderSub').textContent='Equação escondida! Aguardando os outros jogadores montarem as deles…';
+   if(net) net.sendProgress({eqLen:state.myEq.length,attempts:0,progress:0,solved:false});
+   return;
+ }
  if(state.phase==='rebuild'){state.phase='play';state.bots.forEach(b=>{b.turns=0;b.K=rnd(7,9)});renderMyEq();renderAttackPanel();showScreen('game');toast('Nova equação escondida!');return}
  startPlay();
 }
 
 /* ===== Modos ===== */
+function leaveRoomQuiet(){
+ if(net){try{net.leaveRoom()}catch(e){}}
+ roomShared=null;roomGameId=null;roomPendingGuess=false;roomBuilt=false;
+}
 function startSolo(){
+ leaveRoomQuiet();
  state={mode:'solo',phase:'play',myEq:null,targets:[{name:'Beto',icon:'🤖',eq:randomBotEq(),guesses:[],input:'',solved:false,over:false,keyState:{}}],cur:0,myPoints:0,botPoints:0,shields:0,bots:[],over:false,hintUsed:false};
  startPlay();
 }
 function startDuel(){
+ leaveRoomQuiet();
  state={mode:'duelo',phase:'build',myEq:null,targets:[{name:'Beto',icon:'🤖',eq:randomBotEq(),guesses:[],input:'',solved:false,over:false,keyState:{}}],cur:0,myPoints:0,botPoints:0,shields:0,bots:[{name:'Beto',icon:'🤖',K:rnd(5,6),turns:0,points:0}],over:false,hintUsed:false};
  openBuilder('Monte sua equação secreta','O Beto está montando a dele. Quem descobrir a equação do outro primeiro, ganha!');
 }
 function startBattle(){
+ leaveRoomQuiet();
  const bots=BOT_NAMES.slice(0,3).map(b=>({name:b.n,icon:b.i,eq:randomBotEq(),guesses:[],input:'',solved:false,over:false,keyState:{}}));
  state={mode:'batalha',phase:'build',myEq:null,targets:bots,cur:0,myPoints:0,botPoints:0,shields:3,bots:bots.map(b=>({name:b.name,icon:b.icon,K:rnd(7,9),turns:0,points:0})),over:false,hintUsed:false};
  openBuilder('Monte sua equação secreta','3 rivais vão tentar descobrir a sua. Se descobrirem, você perde um escudo 🛡️ e monta outra!');
 }
-function createRoom(){const code='BTL-'+Math.floor(1000+Math.random()*9000);$('roomCode').textContent=code;$('lobbyMode').textContent=LEVELS[level].label.toUpperCase();$('lobbyInfo').textContent='Nível '+LEVELS[level].label+' • cada um monta sua equação • quem descobrir primeiro ganha';showScreen('lobby');renderLobby([profile],true);const bots=BOT_NAMES.slice(0,2+Math.floor(Math.random()*2));bots.forEach((b,i)=>setTimeout(()=>{renderLobby([profile,...bots.slice(0,i+1)],true);toast(b.n+' entrou na sala!')},900*(i+1)));setTimeout(()=>{$('btnStartBattle').disabled=false;$('btnStartBattle').textContent='▶ Começar batalha ('+(1+bots.length)+' jogadores)';$('lobbyBar').style.width='100%'},900*(bots.length+1))}
-function joinRoomPrompt(){const code=prompt('Digite o código da sala (ex: BTL-4821):');if(!code)return;$('roomCode').textContent=code.toUpperCase();$('lobbyMode').textContent='ENTRANDO • '+LEVELS[level].label;showScreen('lobby');renderLobby([BOT_NAMES[0],BOT_NAMES[1],profile],false);$('btnStartBattle').disabled=false;$('btnStartBattle').textContent='▶ Entrar na batalha';toast('Você entrou na sala '+code.toUpperCase())}
-function renderLobby(players,isHost){$('lobbyPlayers').innerHTML=players.map((p)=>{const isMe=p===profile||p.name===profile?.name;const av=p.photo?`<img src="${p.photo}">`:(p.i||p.icon||'🎮');return `<div class="player"><span class="av">${av}</span><div class="info"><b>${p.n||p.name} ${isMe?'(você)':''}</b><div class="bar"><i style="width:${isHost?100:70}%"></i></div></div><span class="pts">${isMe?'PRONTO':'NA SALA'}</span></div>`}).join('');$('lobbyBar').style.width=(players.length/4*100)+'%'}
-function beginBattleFromLobby(){startBattle()}
-function copyCode(){const c=$('roomCode').textContent;if(navigator.clipboard)navigator.clipboard.writeText(c);toast('Código '+c+' copiado!')}
+/* ===== Sala online (motor-salas-p2p) ===== */
+function ensureNet(){
+ if(net) return net;
+ if(typeof RoomNet==='undefined'){toast('Não foi possível carregar o motor de salas. Verifique a conexão e tente de novo.');return null}
+ net=RoomNet.create({
+  prefix:ROOM_PREFIX, peerPrefix:ROOM_PEER_PREFIX, maxPlayers:4,
+  Peer:TEST_PEER||undefined,
+  getProfile:()=>({name:profile?.name||'Você',icon:profile?.icon||'🎮',photo:profile?.photo||null}),
+  getState:()=>roomShared,
+  applyState:(s,meta)=>applyRoomState(s,meta),
+  onLobby:(lobby)=>renderRoomLobby(lobby),
+  onMemberJoined:(m,info)=>{
+    toast((m.name||'Jogador')+(info&&info.rejoined?' voltou à sala!':' entrou na sala!'));
+    if(info&&info.rejoined&&net.isHost()&&roomShared){
+      const p=roomShared.players.find(x=>x.id===m.id);
+      if(p){p.connected=true;net.publishState();applyRoomState(roomShared,{gameId:net.getGameId()})}
+    }
+    renderRoomLobby(net.getLobby());
+  },
+  onMemberLeft:(m,info)=>{
+    toast((m.name||'Jogador')+(info&&info.dropped?' caiu da sala — progresso congelado 📴':' saiu da sala'));
+    markPlayerOffline(m.id);
+    renderRoomLobby(net.getLobby());
+  },
+  onHostChanged:(info)=>{
+    toast(info.isHost?'Você agora é o anfitrião da sala 👑 — a partida continua':'Novo anfitrião na sala — a partida continua');
+    if(info.isHost&&roomShared&&net.getLobby()){
+      /* Migração: o lobby do motor é a fonte da verdade sobre quem está
+         conectado — espelha no estado compartilhado (ex-anfitrião cai). */
+      const mems=net.getLobby().members; let ch=false;
+      roomShared.players.forEach(p=>{const m=mems.find(x=>x.id===p.id); if(m&&p.connected!==(m.connected!==false)){p.connected=m.connected!==false;ch=true}});
+      if(ch&&net.getGameId()){net.publishState();applyRoomState(roomShared,{gameId:net.getGameId()})}
+    }
+    renderRoomLobby(net.getLobby());
+  },
+  onReconnecting:(info)=>{if(info.status==='lost')toast('Conexão com a sala instável — tentando reconectar…')},
+  onEvent:(ev)=>onRoomEvent(ev),
+  onError:(err)=>toast((err&&err.message)||'Erro na sala')
+ });
+ if(TEST_TIMING) net.setTiming(TEST_TIMING);
+ return net;
+}
+async function createRoomOnline(){
+ if(!profile){toast('Crie seu perfil primeiro');showScreen('onboarding');return}
+ const n=ensureNet(); if(!n) return;
+ roomShared={phase:'lobby',level,mode:'duelo',players:[],winnerId:null,winnerName:null,draw:false,reason:''};
+ toast('Criando sala…');
+ try{
+  const code=await n.createRoom();
+  if(!code){toast('Não foi possível criar a sala');return}
+  $('roomCode').textContent=code;
+  $('lobbyMode').textContent=LEVELS[level].label.toUpperCase();
+  showScreen('lobby'); renderRoomLobby(n.getLobby());
+ }catch(e){toast((e&&e.message)||'Não foi possível criar a sala')}
+}
+function openJoinModal(prefill){
+ if(prefill!=null) $('joinCodeInput').value=prefill;
+ $('joinModal').classList.add('show');
+}
+function closeJoinModal(){$('joinModal').classList.remove('show')}
+async function joinRoomOnline(){
+ const code=($('joinCodeInput').value||'').trim();
+ if(!code){toast('Digite o código da sala');return}
+ closeJoinModal();
+ const n=ensureNet(); if(!n) return;
+ if(!profile){toast('Crie seu perfil primeiro');showScreen('onboarding');return}
+ toast('Entrando na sala…');
+ try{
+  const res=await n.joinRoom(code);
+  if(res&&res.spectator)toast(res.reason==='ROOM_FULL'?'Sala cheia — você entrou como espectador':'Partida em andamento — você entrou como espectador');
+  $('roomCode').textContent=n.getCode()||'';
+  showScreen('lobby'); renderRoomLobby(n.getLobby());
+ }catch(e){toast((e&&e.message)||'Não foi possível entrar na sala')}
+}
+function maybeOpenInvite(){
+ try{
+  const rq=new URLSearchParams(location.search).get('room');
+  if(rq&&profile) openJoinModal((typeof RoomNet!=='undefined'&&RoomNet.normalizeCode)?RoomNet.normalizeCode(rq):rq.toUpperCase());
+ }catch(e){}
+}
+function renderRoomLobby(lobby){
+ if(!lobby) return;
+ $('roomCode').textContent=lobby.code||'';
+ const members=lobby.members||[];
+ const me=net&&net.getMyId();
+ const isHost=net&&net.isHost();
+ $('lobbyMode').textContent=LEVELS[level].label.toUpperCase();
+ $('lobbyInfo').textContent=lobby.phase==='game'?'Partida em andamento.':(members.length<2?'Aguardando jogadores… (mínimo 2 para começar)':'Todos prontos? O anfitrião pode começar.');
+ $('lobbyBar').style.width=(members.length/4*100)+'%';
+ $('lobbyPlayers').innerHTML=members.map(m=>{
+   const isMe=m.id===me; const av=m.photo?`<img src="${m.photo}">`:(m.icon||'🎮');
+   const st=m.connected===false?'📴 offline':(m.ready?'✅ pronto':'⏳ aguardando');
+   return `<div class="player"><span class="av">${av}</span><div class="info"><b>${escapeHtml(m.name||'Jogador')} ${isMe?'(você)':''} ${m.isHost?'👑':''}</b><div class="bar"><i style="width:${m.ready?100:40}%"></i></div></div><span class="pts">${st}</span></div>`;
+ }).join('');
+ const startBtn=$('btnStartRoom'), readyBtn=$('btnReady');
+ if(isHost){
+  startBtn.style.display='block'; readyBtn.style.display='none';
+  const can=net.canStart();
+  startBtn.disabled=!can;
+  startBtn.textContent=can?('▶ Começar ('+members.length+' jogadores)'):('Aguardando jogadores… ('+members.length+'/4, todos prontos)');
+ }else{
+  startBtn.style.display='none'; readyBtn.style.display='block';
+  const meM=members.find(m=>m.id===me);
+  readyBtn.textContent=meM&&meM.ready?'✅ Pronto! (tocar para cancelar)':'🙋 Estou pronto';
+  readyBtn.disabled=!!(net&&net.isSpectator());
+ }
+ if(state&&state.room) renderRoomPanel();
+}
+function netToggleReady(){if(net) net.toggleReady()}
+function netStartMatch(){
+ if(!net||!net.isHost()) return;
+ if(!net.canStart()){toast('Precisa de ao menos 2 jogadores, todos prontos e conectados');return}
+ const members=net.getMembers().filter(m=>!m.spectator);
+ const mode=members.length===2?'duelo':'batalha';
+ const players=members.map(m=>({id:m.id,name:m.name,icon:m.icon||'🎮',photo:m.photo||null,attempts:0,progress:0,solved:false,connected:m.connected!==false,eqLen:0}));
+ roomShared={phase:'build',level,mode,players,winnerId:null,winnerName:null,draw:false,reason:''};
+ net.startMatch(roomShared);
+}
+function copyCode(){
+ const c=$('roomCode').textContent;
+ if(!c||c==='····'){toast('Crie ou entre numa sala primeiro');return}
+ if(navigator.clipboard) navigator.clipboard.writeText(c);
+ toast('Código '+c+' copiado!');
+}
+function copyInviteLink(){
+ if(!net){toast('Crie ou entre numa sala primeiro');return}
+ const l=net.getInviteLink();
+ if(!l){toast('Crie ou entre numa sala primeiro');return}
+ if(navigator.clipboard) navigator.clipboard.writeText(l);
+ toast('Link da sala copiado!');
+}
+function leaveRoomAndHome(){
+ leaveRoomQuiet();
+ renderHome(); showScreen('home');
+}
+function markPlayerOffline(id){
+ if(roomShared){const p=roomShared.players.find(x=>x.id===id); if(p) p.connected=false}
+ if(state&&state.room) renderRoomPanel();
+}
+/* Estado compartilhado que chega do motor (nunca contém equações). */
+function applyRoomState(s,meta){
+ if(!s) return;
+ roomShared=s;
+ if(s.phase==='build'){
+  if(meta&&meta.gameId&&meta.gameId!==roomGameId){
+   roomGameId=meta.gameId; roomBuilt=false; roomPendingGuess=false;
+   level=s.level||level; localStorage.setItem('bm_level',level); renderLevels();
+   state={mode:s.mode,phase:'build',room:true,myEq:null,targets:[],cur:0,myPoints:0,botPoints:0,shields:0,bots:[],over:false,hintUsed:false};
+   openBuilder('Monte sua equação secreta','Sala online • nível '+LEVELS[level].label+' • ninguém vê sua equação: só as cores dos palpites viajam.');
+  }else if(state&&state.room&&state.phase==='build'&&roomBuilt){
+   const done=s.players.filter(p=>p.eqLen>0).length;
+   $('builderSub').textContent='Equação escondida! '+done+'/'+s.players.length+' jogadores prontos…';
+  }
+  return;
+ }
+ if(!state||!state.room) return;
+ if(s.phase==='play'&&state.phase==='build'){startRoomPlayLocal();return}
+ if(s.phase==='finished'&&!state.over){showRoomResult(s);return}
+ renderRoomPanel();
+}
+function startRoomPlayLocal(){
+ if(!roomShared||!net) return;
+ const me=net.getMyId();
+ const players=roomShared.players;
+ const myIdx=players.findIndex(p=>p.id===me);
+ if(myIdx<0) return;
+ /* ANEL: cada jogador descobre a equação do próximo no círculo
+    (ordem de entrada no lobby). Duelo 1×1 = o outro; batalha = o próximo. */
+ const target=players[(myIdx+1)%players.length];
+ state.targets=[{name:target.name,icon:target.icon||'🎮',photo:target.photo||null,eq:null,eqLen:target.eqLen,guesses:[],input:'',solved:false,over:false,keyState:{},ownerId:target.id,bestGreens:0}];
+ state.cur=0; state.phase='play';
+ startPlay();
+}
+function showRoomResult(s){
+ state.over=true; clearInterval(timerInt);
+ const me=net?net.getMyId():null;
+ const won=!s.draw&&s.winnerId===me;
+ stats.games++;
+ if(won){stats.wins++;stats.streak++}else{stats.streak=0}
+ localStorage.setItem('bm_stats',JSON.stringify(stats));
+ $('resultEmoji').textContent=s.draw?'🤝':won?'🏆':'😢';
+ $('resultTitle').textContent=s.draw?'Empate!':won?'Você venceu!':'Fim de partida';
+ $('resultText').textContent=(s.reason||'')+' • Nível '+LEVELS[s.level||level].label+(s.draw?'':' • Vencedor: '+(s.winnerName||'—'));
+ $('resultWord').textContent=state.myEq?('Sua equação era: '+state.myEq):'';
+ $('resultPoints').textContent='';
+ $('resultModal').classList.add('show');
+ renderRoomPanel();
+}
+function roomName(id){
+ if(roomShared){const p=roomShared.players.find(x=>x.id===id); if(p) return p.name}
+ if(net){const m=net.getMember(id); if(m) return m.name}
+ return 'Alguém';
+}
+function onRoomEvent(ev){
+ if(!ev||!net) return;
+ if(ev.type==='progress'){if(net.isHost()) onRoomProgress(ev.member,ev.data); return}
+ if(ev.type==='guess'){onRoomGuess(ev); return}
+ if(ev.type==='guess-result'){onRoomGuessResult(ev); return}
+ if(ev.type==='sticker'){
+  const st=STICKERS.find(x=>x.e===ev.emoji); if(!st) return;
+  const from=ev.fromName||roomName(ev.from);
+  showFloatingSticker(st,from); addToFeed(st,from); return;
+ }
+}
+/* Anfitrião: incorpora o progresso no estado compartilhado e republica. */
+function onRoomProgress(member,data){
+ if(!roomShared||!net.isHost()) return;
+ const p=roomShared.players.find(x=>x.id===(member&&member.id));
+ if(!p) return;
+ if(typeof data.eqLen==='number'&&data.eqLen>0) p.eqLen=data.eqLen;
+ if(typeof data.attempts==='number') p.attempts=data.attempts;
+ if(typeof data.progress==='number') p.progress=data.progress;
+ if(data.solved) p.solved=true;
+ let finished=false;
+ if(roomShared.phase==='build'&&roomShared.players.length>=2&&roomShared.players.every(x=>x.eqLen>0)){
+  roomShared.phase='play';
+ }else if(roomShared.phase==='play'){
+  const winner=roomShared.players.find(x=>x.solved);
+  if(winner){
+   roomShared.phase='finished'; roomShared.winnerId=winner.id; roomShared.winnerName=winner.name;
+   roomShared.reason=winner.name+' descobriu a equação do próximo primeiro!'; finished=true;
+  }else if(roomShared.players.every(x=>x.attempts>=MAX_ATTEMPTS)){
+   roomShared.phase='finished';
+   const best=[...roomShared.players].sort((a,b)=>b.progress-a.progress)[0];
+   const tied=roomShared.players.filter(x=>x.progress===best.progress).length>1;
+   if(tied){roomShared.draw=true; roomShared.reason='Empate! Ninguém descobriu — todo mundo no mesmo número de verdes.'}
+   else{roomShared.winnerId=best.id; roomShared.winnerName=best.name; roomShared.reason=best.name+' chegou mais perto ('+best.progress+' símbolo(s) verde(s)).'}
+   finished=true;
+  }
+ }
+ net.publishState(finished?'finished':undefined);
+ applyRoomState(roomShared,{gameId:net.getGameId()});
+}
+/* Dono da equação: avalia o palpite localmente e devolve SÓ as cores. */
+function onRoomGuess(ev){
+ if(!state||!state.room||!state.myEq) return;
+ if(ev.to!==net.getMyId()) return;
+ const guess=String(ev.guess||'');
+ const okLen=guess.length===state.myEq.length;
+ const chk=okLen?evalEquation(guess):{valid:false};
+ if(!okLen||!chk.valid){
+  net.sendCustom('guess-result',{to:ev.from,guess,res:[],solved:false,invalid:true});
+  return;
+ }
+ const res=evaluateGuess(guess,state.myEq);
+ net.sendCustom('guess-result',{to:ev.from,guess,res,solved:guess===state.myEq});
+}
+function onRoomGuessResult(ev){
+ if(!state||!state.room||state.over) return;
+ if(ev.to!==net.getMyId()) return;
+ const t=curTarget(); if(!t) return;
+ if(ev.guess!==t._pending) return;
+ roomPendingGuess=false; t._pending=null;
+ if(ev.invalid){toast('Esse palpite não valeu — confira a conta e o tamanho'); renderTarget(); return}
+ t.guesses.push({guess:ev.guess,res:ev.res});
+ [...ev.guess].forEach((c,i)=>{
+  const cur=t.keyState[c];
+  const rank={correct:3,present:2,absent:1};
+  if(!cur||rank[ev.res[i]]>rank[cur]) t.keyState[c]=ev.res[i];
+ });
+ const greens=ev.res.filter(r=>r==='correct').length;
+ t.bestGreens=Math.max(t.bestGreens||0,greens);
+ if(ev.solved){t.solved=true; state.myPoints++; autoSticker('win')}
+ else if(greens>=Math.ceil(targetLen(t)/2)) setTimeout(()=>autoSticker('bullseye'),300);
+ if(t.guesses.length>=MAX_ATTEMPTS&&!t.solved){t.over=true; toast('Suas tentativas acabaram — aguardando o fim da partida…')}
+ if(net) net.sendProgress({eqLen:state.myEq.length,attempts:t.guesses.length,progress:t.bestGreens,solved:!!ev.solved});
+ renderDisplay(); renderKeyboard(); renderHistory(); renderTargetTabs(); renderRoomPanel();
+ if(ev.solved) toast('🎉 Você descobriu a equação de '+t.name+'!');
+}
+function submitRoomGuess(t,guess){
+ if(roomPendingGuess){toast('Aguardando a resposta do palpite anterior…');return}
+ roomPendingGuess=true; t._pending=guess; t.input='';
+ renderDisplay();
+ if(!net||!net.sendCustom('guess',{to:t.ownerId,guess})){
+  roomPendingGuess=false; t._pending=null; toast('Falha ao enviar o palpite — tente de novo');
+ }
+}
+function renderRoomPanel(){
+ if(!state||!state.room||!roomShared) return;
+ $('battlePanelTitle').textContent='🏁 Progresso de cada jogador (anel: cada um descobre a equação do próximo)';
+ $('battlePlayers').innerHTML=roomShared.players.map(p=>{
+  const pct=p.eqLen?Math.round(p.progress/p.eqLen*100):0;
+  const off=p.connected===false?' 📴 offline':'';
+  return `<div class="player"><span class="av">${p.photo?`<img src="${p.photo}">`:(p.icon||'🎮')}</span><div class="info"><b>${escapeHtml(p.name)}${net&&p.id===net.getMyId()?' (você)':''}${off}</b><div class="bar"><i style="width:${pct}%"></i></div></div><span class="pts">${p.solved?'✅ descobriu!':p.progress+'/'+(p.eqLen||'?')+' verdes'}</span><span class="st">${p.attempts} palpite(s)</span></div>`;
+ }).join('');
+}
 
 /* ===== Jogo (visor) ===== */
+function targetLen(t){return t.eq?t.eq.length:(t.eqLen||0)}
 function startPlay(){
  state.phase='play';
- $('gameModeBadge').textContent=state.mode==='solo'?'TREINO SOLO':state.mode==='duelo'?'DUELO 1×1':'BATALHA 1×3';
- $('gameMeta').textContent=LEVELS[level].label+' • '+LEVELS[level].ops+' • '+MAX_ATTEMPTS+' tentativas por equação • Tema: '+THEMES.find(t=>t.id===theme).name;
+ $('gameModeBadge').textContent=state.room?('SALA • '+(state.mode==='duelo'?'DUELO 1×1':'BATALHA')):(state.mode==='solo'?'TREINO SOLO':state.mode==='duelo'?'DUELO 1×1':'BATALHA 1×3');
+ $('gameMeta').textContent=LEVELS[level].label+' • '+LEVELS[level].ops+' • '+MAX_ATTEMPTS+' tentativas por equação • Tema: '+THEMES.find(t=>t.id===theme).name+(state.room?' • sala online':'');
  $('myEqCard').style.display=state.myEq?'block':'none';
- $('targetTabs').style.display=state.mode==='batalha'?'flex':'none';
+ $('targetTabs').style.display=(state.mode==='batalha'&&!state.room)?'flex':'none';
  $('battlePanel').style.display=state.mode==='solo'?'none':'block';
- $('hintBtn').textContent='💡 Dica (1)';
+ $('hintBtn').textContent=state.room?'💡 Dica (só no solo/bots)':'💡 Dica (1)';
+ $('hintBtn').disabled=!!state.room;
  renderMyEq();renderTargetTabs();renderAttackPanel();renderTarget();
  const _feed=$('stickerFeed');if(_feed)_feed.innerHTML='';
  showScreen('game');startTimer();
- toast(state.mode==='solo'?'Descubra a equação do Beto em até '+MAX_ATTEMPTS+' tentativas!':state.mode==='duelo'?'Equações escondidas! Descubra a do Beto antes que ele descubra a sua!':'Batalha! Descubra as 3 equações — e proteja a sua!');
+ toast(state.room?'Sala online! Descubra a equação do próximo no anel antes que descubram a sua!':state.mode==='solo'?'Descubra a equação do Beto em até '+MAX_ATTEMPTS+' tentativas!':state.mode==='duelo'?'Equações escondidas! Descubra a do Beto antes que ele descubra a sua!':'Batalha! Descubra as 3 equações — e proteja a sua!');
 }
 function renderMyEq(){
  if(!state.myEq)return;
  $('myEqText').textContent=state.myEq;
  $('shieldRow').textContent=state.mode==='batalha'?'🛡️'.repeat(state.shields)+'  ('+state.shields+' escudos)':'';
- $('myEqHint').textContent=state.mode==='duelo'?'O Beto está tentando descobrir essa equação...':state.mode==='batalha'?'Se um rival descobrir, você perde um escudo e monta outra.':'';
+ $('myEqHint').textContent=state.room?'Cada jogador tenta descobrir a equação do próximo no anel — proteja a sua!':state.mode==='duelo'?'O Beto está tentando descobrir essa equação...':state.mode==='batalha'?'Se um rival descobrir, você perde um escudo e monta outra.':'';
 }
 function curTarget(){return state.targets[state.cur]}
 function renderTargetTabs(){
@@ -619,14 +952,15 @@ function switchTarget(i){if(state.targets[i].solved||state.targets[i].over)retur
 function renderTarget(){
  const t=curTarget();
  $('targetLabel').textContent='Descubra a equação de '+t.name;
- $('targetHint').textContent=t.eq.length+' símbolos · '+(MAX_ATTEMPTS-t.guesses.length)+' tentativas restantes'+(t.solved?' · ✅ você descobriu: '+t.eq:'');
+ const solvedEq=t.eq||(t.solved&&t.guesses.length?t.guesses[t.guesses.length-1].guess:'');
+ $('targetHint').textContent=targetLen(t)+' símbolos · '+(MAX_ATTEMPTS-t.guesses.length)+' tentativas restantes'+(t.solved?' · ✅ você descobriu: '+solvedEq:'');
  renderDisplay();renderKeyboard();renderHistory();
 }
 function renderDisplay(){
  const t=curTarget();
  const eqEl=$('guessEq');
  eqEl.innerHTML=t.input?escapeHtml(t.input):'<span class="ph">Digite seu palpite…</span>';
- $('guessCount').textContent=t.input.length+'/'+t.eq.length+' símbolos';
+ $('guessCount').textContent=t.input.length+'/'+targetLen(t)+' símbolos';
 }
 function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function renderKeyboard(){
@@ -653,15 +987,16 @@ function pressKey(k){
  if(!state||state.over||state.phase!=='play')return;
  const t=curTarget();if(t.solved||t.over)return;
  if(k==='⌫'){t.input=t.input.slice(0,-1);renderDisplay();return}
- if(t.input.length>=t.eq.length){toast('O palpite tem que ter '+t.eq.length+' símbolos — igual à equação do rival');return}
+ if(t.input.length>=targetLen(t)){toast('O palpite tem que ter '+targetLen(t)+' símbolos — igual à equação do rival');return}
  t.input+=k;renderDisplay();
 }
 function submitGuess(){
  const t=curTarget();
- if(t.input.length<t.eq.length){shakeDisplay();toast('Faltam '+(t.eq.length-t.input.length)+' símbolo(s) — complete o palpite');return}
+ if(t.input.length<targetLen(t)){shakeDisplay();toast('Faltam '+(targetLen(t)-t.input.length)+' símbolo(s) — complete o palpite');return}
  const guess=t.input;
  const chk=evalEquation(guess);
  if(!chk.valid){shakeDisplay();toast('Essa conta não fecha — confira o resultado!');return}
+ if(state.room) return submitRoomGuess(t,guess);
  const res=evaluateGuess(guess,t.eq);
  t.guesses.push({guess,res});
  // cores do teclado: correct > present > absent
@@ -684,6 +1019,7 @@ function submitGuess(){
 function shakeDisplay(){const d=$('guessDisplay');d.classList.remove('shake');void d.offsetWidth;d.classList.add('shake')}
 function useHint(){
  if(!state||state.over||state.hintUsed||state.phase!=='play')return;
+ if(state.room){toast('Na sala online não há dica — a equação está no celular do rival! 😄');return}
  const t=curTarget();if(t.solved||t.over)return;
  state.hintUsed=true;$('hintBtn').textContent='💡 Dica usada';
  const known=new Set();t.guesses.forEach(g=>{g.res.forEach((r,i)=>{if(r==='correct')known.add(i)})});
@@ -693,6 +1029,8 @@ function useHint(){
  toast(`Dica: o símbolo da posição ${pos+1} é “${t.eq[pos]}”`);
 }
 function renderAttackPanel(){
+ if(!state) return;
+ if(state.room){renderRoomPanel();return}
  if(state.mode==='solo')return;
  $('battlePlayers').innerHTML=state.bots.map(b=>{
   const discovered=Math.floor(b.turns/b.K*state.myEq.length);
@@ -770,8 +1108,8 @@ function endGame(won,msg){
  renderTargetTabs();
 }
 function closeResult(){$('resultModal').classList.remove('show')}
-function newGameSameMode(){closeResult();if(state.mode==='solo')startSolo();else if(state.mode==='duelo')startDuel();else startBattle()}
-function quitGame(){clearInterval(timerInt);closeResult();state=null;renderHome();showScreen('home')}
+function newGameSameMode(){closeResult();if(state&&state.room){toast('Para jogar de novo, saia da sala e crie outra');quitGame();return}if(state.mode==='solo')startSolo();else if(state.mode==='duelo')startDuel();else startBattle()}
+function quitGame(){clearInterval(timerInt);closeResult();if(state&&state.room)leaveRoomQuiet();state=null;renderHome();showScreen('home')}
 
 function installPWA(){if(deferredPrompt){deferredPrompt.prompt();deferredPrompt.userChoice.then(()=>{deferredPrompt=null});return}toast('Para instalar: menu do navegador → Adicionar à tela inicial 📱')}
 let deferredPrompt=null;
@@ -780,6 +1118,9 @@ if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.s
 
 applyTheme(theme);renderIcons();loadProfileIntoForm();updateAvatarPreview();setLevel(level);
 if(profile){renderHome();showScreen('home')}else{showScreen('onboarding');renderThemes()}
+maybeOpenInvite();
+/* Gancho de testes (harness Node em /tmp): leitura do estado sem tocar no jogo. */
+window.__BM__={get state(){return state},get roomShared(){return roomShared},get net(){return net},get profile(){return profile},targetLen:targetLen,evaluateGuess:evaluateGuess,evalEquation:evalEquation};
 </script>
 </body>
 </html>
